@@ -1,0 +1,34 @@
+# Виртуальное окружение Python
+.venv/
+
+# Настройки IDE
+.idea/
+
+# Python кэш
+__pycache__/
+*.pyc
+*.pyo
+
+# Инструменты разработки
+.claude/
+
+# Наборы данных (слишком большие для git)
+PCAP_test/*.csv
+PCAP_test/*.arff
+PCAP_train/*.csv
+
+# Необработанные захваты трафика
+*.pcap
+*.pcapng
+*.cap
+
+# Сгенерированные файлы (артефакты запуска скриптов)
+models_stage/extract/traffic_features.csv
+models_stage/extract/robust_scaler.pkl
+models_stage/extract/correlation_matrix.png
+models_stage/extract/dropped_correlated_features.csv
+models_stage/extract/low_variance_features.csv
+models_stage/train/training_columns.csv
+
+# Устаревший формат модели Keras
+*.h5
