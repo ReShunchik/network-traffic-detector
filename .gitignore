@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+**/build/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+
+# Локальная конфигурация
+local.properties
+*.keystore
+!debug.keystore
+
+# Инструменты сборки
+.externalNativeBuild/
+.cxx/
+/captures
+
+# OS
+.DS_Store
+
+# Claude Code
+.claude/

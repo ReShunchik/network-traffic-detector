@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Shield body: white-to-light-blue gradient -->
+    <path android:pathData="M36,20 L72,20 Q80,20 80,28 L80,52 Q80,70 54,84 Q28,70 28,52 L28,28 Q28,20 36,20 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="20"
+                android:endX="54"
+                android:endY="84">
+                <item android:offset="0.0" android:color="#FFFFFFFF"/>
+                <item android:offset="1.0" android:color="#FFD0E6F7"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner subtle border for depth -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1A000000"
+        android:strokeWidth="1"
+        android:pathData="M36,23 L72,23 Q77,23 77,28 L77,52 Q77,68 54,81 Q31,68 31,52 L31,28 Q31,23 36,23 Z"/>
+
+    <!-- Network pulse line (EKG-style) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF00C853"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,53 L42,53 L45,42 L50,64 L54,45 L58,61 L62,53 L72,53"/>
+
+    <!-- Highlight dot at peak -->
+    <path
+        android:fillColor="#FF00C853"
+        android:pathData="M45,42 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z"/>
+
+    <!-- Highlight dot at trough -->
+    <path
+        android:fillColor="#CC00C853"
+        android:pathData="M50,64 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0 Z"/>
+
+</vector>
