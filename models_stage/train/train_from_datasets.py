@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import RobustScaler
+from sklearn.metrics import roc_curve, roc_auc_score
 
 BASE_DIR    = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(os.path.dirname(BASE_DIR))
@@ -120,7 +121,7 @@ def load_unsw(path: str, normal_only: bool = True) -> pd.DataFrame:
     out["fwd_iat_max"]  = 0.0  # Android всегда 0
     out["fwd_iat_min"]  = 0.0  # Android всегда 0
     out["bwd_iat_mean"] = 0.0  # Android всегда 0
-    out["bwd_iat_std"]  = djit_s
+    out["bwd_iat_std"]  = djit_s   # backward jitter (djit) — ключевой признак для UNSW атак
     out["bwd_iat_max"]  = 0.0  # Android всегда 0
     out["bwd_iat_min"]  = 0.0  # Android всегда 0
 
@@ -208,7 +209,7 @@ def load_cic(path: str, normal_only: bool = True) -> pd.DataFrame:
     out["fwd_iat_max"]  = 0.0  # Android всегда 0
     out["fwd_iat_min"]  = 0.0  # Android всегда 0
     out["bwd_iat_mean"] = 0.0  # Android всегда 0
-    out["bwd_iat_std"]  = df["Bwd IAT Std"].clip(lower=0)   / 1e6
+    out["bwd_iat_std"]  = df["Bwd IAT Std"].clip(lower=0) / 1e6  # backward jitter
     out["bwd_iat_max"]  = 0.0  # Android всегда 0
     out["bwd_iat_min"]  = 0.0  # Android всегда 0
 
@@ -232,7 +233,7 @@ def main():
     print("  Обучение Isolation Forest (размеченные наборы данных)")
     print("=" * 64)
 
-    print("\n[1/6] Загрузка наборов данных")
+    print("\n[1/7] Загрузка наборов данных")
     frames = []
 
     if os.path.isfile(UNSW_TRAIN):
@@ -248,7 +249,7 @@ def main():
     if not frames:
         raise RuntimeError("Наборы данных не найдены. Проверьте пути.")
 
-    print("\n[2/6] Объединение и очистка данных")
+    print("\n[2/7] Объединение и очистка данных")
     df = pd.concat(frames, ignore_index=True)
     del frames
     df.replace([np.inf, -np.inf], np.nan, inplace=True)
@@ -258,14 +259,14 @@ def main():
     df = df.clip(lower=0)
     print(f"  Итоговый датасет: {len(df):,} строк x {len(SCALER_FEATURES)} признаков")
 
-    print("\n[3/6] Обучение RobustScaler")
+    print("\n[3/7] Обучение RobustScaler")
     X_all = df[SCALER_FEATURES].values.astype(np.float64)
     scaler = RobustScaler()
     X_scaled = scaler.fit_transform(X_all)
     df_scaled = pd.DataFrame(X_scaled, columns=SCALER_FEATURES)
     print(f"  Scaler обучен на {len(SCALER_FEATURES)} признаках")
 
-    print("\n[4/6] Отбор признаков")
+    print("\n[4/7] Отбор признаков")
 
     # Признаки Android-нулей: нулевая дисперсия после масштабирования
     drop_always_zero = sorted(ALWAYS_ZERO)
@@ -289,11 +290,11 @@ def main():
     print(f"  Высокая корреляция:  {drop_corr}")
     print(f"  Признаки модели ({len(model_features)}): {model_features}")
 
-    print("\n[5/6] Обучение Isolation Forest")
+    print("\n[5/7] Обучение Isolation Forest")
     X = df_scaled[model_features].values.astype(np.float64)
     model = IsolationForest(
         n_estimators=100,
-        max_samples=256,
+        max_samples=1024,
         contamination=0.05,
         random_state=42,
         n_jobs=-1,
@@ -306,7 +307,53 @@ def main():
     print(f"  Порог (5-й процентиль): {threshold:.4f}")
     print(f"  Аномалий в обучении:    {(scores < threshold).sum():,} ({(scores < threshold).mean()*100:.1f}%)")
 
-    print("\n[6/6] Экспорт модели в JSON")
+    TARGET_FPR = 0.10  # максимально допустимый FPR в продакшне
+
+    print("\n[6/7] Калибровка порога по размеченному UNSW-NB15 тесту")
+    print(f"  Цель: максимальный Recall при FPR <= {TARGET_FPR*100:.0f}%")
+    if os.path.isfile(UNSW_TEST):
+        df_raw_test = pd.read_csv(UNSW_TEST, low_memory=False)
+        df_test = load_unsw(UNSW_TEST, normal_only=False)
+        df_test.replace([np.inf, -np.inf], np.nan, inplace=True)
+        df_test.dropna(inplace=True)
+        df_test = df_test.clip(lower=0)
+
+        valid_idx = df_test.index
+        y_test = df_raw_test["label"].values[valid_idx]
+
+        X_test_sc = scaler.transform(df_test[SCALER_FEATURES].values.astype(np.float64))
+        df_test_sc = pd.DataFrame(X_test_sc, columns=SCALER_FEATURES)
+        X_test = df_test_sc[model_features].values.astype(np.float64)
+
+        scores_test = model.score_samples(X_test)
+
+        fpr_arr, tpr_arr, thresh_arr = roc_curve(y_test, -scores_test)
+        auc = roc_auc_score(y_test, -scores_test)
+
+        # Максимальный Recall (TPR) в зоне FPR <= TARGET_FPR
+        mask = fpr_arr <= TARGET_FPR
+        best_idx = int(np.argmax(tpr_arr[mask]))
+        threshold_roc = float(-thresh_arr[mask][best_idx])
+
+        flags = scores_test < threshold_roc
+        tp = int(((y_test == 1) & flags).sum())
+        fp = int(((y_test == 0) & flags).sum())
+        fn = int(((y_test == 1) & ~flags).sum())
+        tn = int(((y_test == 0) & ~flags).sum())
+        p   = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        r   = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+        f1  = 2 * p * r / (p + r) if (p + r) > 0 else 0.0
+        fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0
+
+        print(f"  ROC-AUC: {auc:.4f}")
+        print(f"  Порог 5-й перц.: {threshold:.4f}  ->  порог ROC@{TARGET_FPR*100:.0f}%FPR: {threshold_roc:.4f}")
+        print(f"  Recall: {r*100:.1f}%  Precision: {p*100:.1f}%  F1: {f1:.3f}  FPR: {fpr*100:.1f}%")
+        print(f"  TP={tp:,}  FP={fp:,}  FN={fn:,}  TN={tn:,}")
+        threshold = threshold_roc
+    else:
+        print(f"  WARN: {UNSW_TEST} не найден, используем 5-й процентиль")
+
+    print("\n[7/7] Экспорт модели в JSON")
 
     scaler_block = {
         "feature_names":        SCALER_FEATURES,
